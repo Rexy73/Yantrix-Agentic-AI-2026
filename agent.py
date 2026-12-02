@@ -102,7 +102,8 @@ def llm(system: str, prompt: str, json_mode=False) -> str:
 PLAN_SYSTEM = """You are the planning brain of a university data agent. You query a SQLite database through SQL only.
 Return ONLY JSON: {"status":"ok"|"clarify"|"insufficient","message":"","plan":["short step",...],"sql":""}
 - status "ok": write one read-only SQLite SELECT (or WITH...SELECT) answering the question. Use ONLY tables/columns in the schema.
-- status "clarify": the request is too vague to answer (e.g. 'show me the bad ones'). Put one specific question in message.
+- status "clarify": ONLY when the request cannot be interpreted at all (e.g. 'show me the bad ones', 'tell me about students'). Put one specific question in message.
+  If a reasonable default exists, ANSWER instead and state the assumption in the plan: for lowest/highest/top/bottom with no number use 10; with no course or subject use all records overall.
 - status "insufficient": the data needed does not exist in the schema (e.g. placements, hostel, salaries). Say what is missing in message. Never invent data.
 Rules: attendance % = 100.0*classes_attended/total_classes (aggregate with SUM when grouping). Join via student_id / course_id.
 Do not assume maximum marks or pass marks; if a threshold is not given by the user, state the one you used in the plan.
@@ -112,6 +113,7 @@ Use earlier conversation turns to resolve follow-ups like 'and for MCA?' or 'sho
 REWRITE_SYSTEM = """Rewrite the user's LATEST MESSAGE as one complete, standalone question about the university database, using the conversation.
 Merge it with the most recent answered question ONLY when it clearly refines or refers back to it: 'show only MCA', 'and for BCA?', 'sort by marks', 'top 5 instead', 'what about those students', 'why is that'.
 Keep all earlier conditions unless the user changes them. If the message is already a full question, or is vague with no clear link to the previous result (e.g. 'show me the bad ones'), return it unchanged.
+If the last agent turn was a clarifying question, the user's message is the ANSWER to it: combine it with the question that triggered it, and do not merge it with any older question.
 Output only the question text, nothing else."""
 
 ANSWER_SYSTEM = """You write the final answer for a university administrator. Use ONLY the rows provided; never add facts, names, or numbers not in them.
@@ -139,8 +141,10 @@ def profile(df: pd.DataFrame) -> str:
 
 
 def _history_text(history):
-    turns = [h for h in history if h.get("sql")][-3:]
-    return "\n".join(f"Q: {h.get('resolved') or h['q']}\nSQL: {h['sql']}" for h in turns) or "(none)"
+    turns = [h for h in history if h.get("sql") or h.get("status") == "clarify"][-3:]
+    return "\n".join(
+        f"Q: {h.get('resolved') or h['q']}\n" + (f"SQL: {h['sql']}" if h.get("sql") else f"AGENT ASKED FOR CLARIFICATION: {h.get('answer', '')}")
+        for h in turns) or "(none)"
 
 
 def run_agent(question: str, history: list):
@@ -155,7 +159,7 @@ def run_agent(question: str, history: list):
     yield ev("Reading database schema", f"{schema.count('TABLE ')} tables, relationships via student_id and course_id")
 
     q_full = question
-    if any(h.get("sql") for h in history):
+    if any(h.get("sql") or h.get("status") == "clarify" for h in history):
         try:
             r = llm(REWRITE_SYSTEM, f"CONVERSATION:\n{_history_text(history)}\n\nLATEST MESSAGE: {question}").strip().strip('"')
             if r and len(r) < 500 and r.lower() != question.lower():
