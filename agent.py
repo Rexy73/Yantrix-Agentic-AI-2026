@@ -46,6 +46,19 @@ def run_query(sql: str, limit: int = 500) -> pd.DataFrame:
         con.close()
 
 
+def count_rows(sql: str):
+    """True number of matching rows, ignoring any LIMIT the model added."""
+    try:
+        s = re.sub(r"\s+LIMIT\s+\d+(\s+OFFSET\s+\d+)?\s*$", "", validate_sql(sql), flags=re.I)
+        con = connect()
+        try:
+            return con.execute(f"SELECT COUNT(*) FROM ({s})").fetchone()[0]
+        finally:
+            con.close()
+    except Exception:
+        return None
+
+
 @lru_cache(maxsize=1)
 def get_schema() -> str:
     con = connect()
@@ -96,13 +109,21 @@ Do not assume maximum marks or pass marks; if a threshold is not given by the us
 Use readable aliases, round decimals to 2, include names (not only IDs) in results, ORDER BY meaningfully, LIMIT 100 for row lists.
 Use earlier conversation turns to resolve follow-ups like 'and for MCA?' or 'show only those'."""
 
+REWRITE_SYSTEM = """Rewrite the user's LATEST MESSAGE as one complete, standalone question about the university database, using the conversation.
+Merge it with the most recent answered question ONLY when it clearly refines or refers back to it: 'show only MCA', 'and for BCA?', 'sort by marks', 'top 5 instead', 'what about those students', 'why is that'.
+Keep all earlier conditions unless the user changes them. If the message is already a full question, or is vague with no clear link to the previous result (e.g. 'show me the bad ones'), return it unchanged.
+Output only the question text, nothing else."""
+
 ANSWER_SYSTEM = """You write the final answer for a university administrator. Use ONLY the rows provided; never add facts, names, or numbers not in them.
 Be concise: a direct answer first, then 2-4 key insights (comparisons, extremes, patterns). If rows are empty, say no matching records exist.
+Use TOTAL MATCHING ROWS for any count. If the total is larger than the rows shown, say 'N match; the table shows the first M'. Never present a capped list as the total.
+Name at most 8 individuals; for longer lists summarise by department or ranges instead.
 If a threshold or assumption was used, mention it. Plain text with light markdown."""
 
 
 def _history_text(history):
-    return "\n".join(f"Q: {h['q']}\nSQL: {h.get('sql') or '-'}" for h in history[-4:]) or "(none)"
+    turns = [h for h in history if h.get("sql")][-3:]
+    return "\n".join(f"Q: {h.get('resolved') or h['q']}\nSQL: {h['sql']}" for h in turns) or "(none)"
 
 
 def run_agent(question: str, history: list):
@@ -116,12 +137,22 @@ def run_agent(question: str, history: list):
     schema = get_schema()
     yield ev("Reading database schema", f"{schema.count('TABLE ')} tables, relationships via student_id and course_id")
 
+    q_full = question
+    if any(h.get("sql") for h in history):
+        try:
+            r = llm(REWRITE_SYSTEM, f"CONVERSATION:\n{_history_text(history)}\n\nLATEST MESSAGE: {question}").strip().strip('"')
+            if r and len(r) < 500 and r.lower() != question.lower():
+                q_full = r
+                yield ev("Resolved follow-up using context", f'"{question}"  ->  "{q_full}"')
+        except Exception:
+            pass
+
     feedback, sql, plan = "", "", []
-    df = None
+    df, total = None, None
     for attempt in range(1, MAX_ATTEMPTS + 1):
         yield ev("Planning" if attempt == 1 else f"Re-planning (attempt {attempt})", feedback or "Choosing tables and operations")
         try:
-            raw = llm(PLAN_SYSTEM, f"SCHEMA:\n{schema}\n\nCONVERSATION:\n{_history_text(history)}\n\nQUESTION: {question}\n{feedback}", json_mode=True)
+            raw = llm(PLAN_SYSTEM, f"SCHEMA:\n{schema}\n\nCONVERSATION:\n{_history_text(history)}\n\nQUESTION: {q_full}\n{feedback}", json_mode=True)
             d = json.loads(re.sub(r"^```(?:json)?|```$", "", raw.strip()).strip())
         except Exception as e:
             yield {"stage": "done", "result": {"status": "error", "answer": f"The agent could not reach the AI model: {e}", "sql": sql, "df": None, "plan": plan, "trace": trace}}
@@ -137,7 +168,9 @@ def run_agent(question: str, history: list):
         yield ev("Generated SQL", sql)
         try:
             df = run_query(sql)
-            yield ev("Executed query", f"{len(df)} rows, {len(df.columns)} columns")
+            total = count_rows(sql)
+            more = f" (showing {len(df)} of {total} matching)" if total and total > len(df) else ""
+            yield ev("Executed query", f"{len(df.columns)} columns, {total if total is not None else len(df)} matching rows{more}")
         except Exception as e:
             feedback = f"PREVIOUS SQL FAILED: {sql}\nERROR: {e}\nFix it."
             yield ev("Query error, self-correcting", str(e))
@@ -156,7 +189,7 @@ def run_agent(question: str, history: list):
 
     yield ev("Writing answer", "Summarising only what the rows show")
     try:
-        ans = llm(ANSWER_SYSTEM, f"QUESTION: {question}\nSQL: {sql}\nROWS ({len(df)} total, first 40 shown):\n{df.head(40).to_csv(index=False)}")
+        ans = llm(ANSWER_SYSTEM, f"QUESTION: {q_full}\nSQL: {sql}\nTOTAL MATCHING ROWS: {total if total is not None else len(df)}\nROWS SHOWN IN TABLE: {len(df)} (first 40 given below)\n{df.head(40).to_csv(index=False)}")
     except Exception as e:
         ans = f"Query succeeded ({len(df)} rows) but the summary failed: {e}"
-    yield {"stage": "done", "result": {"status": "ok", "answer": ans, "sql": sql, "df": df, "plan": plan, "trace": trace}}
+    yield {"stage": "done", "result": {"status": "ok", "answer": ans, "sql": sql, "df": df, "plan": plan, "trace": trace, "total": total, "resolved": q_full}}
