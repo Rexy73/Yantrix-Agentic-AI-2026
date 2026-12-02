@@ -37,7 +37,7 @@ def validate_sql(sql: str) -> str:
     return s
 
 
-def run_query(sql: str, limit: int = 500) -> pd.DataFrame:
+def run_query(sql: str, limit: int = 1000) -> pd.DataFrame:
     sql = validate_sql(sql)
     con = connect()
     try:
@@ -106,7 +106,7 @@ Return ONLY JSON: {"status":"ok"|"clarify"|"insufficient","message":"","plan":["
 - status "insufficient": the data needed does not exist in the schema (e.g. placements, hostel, salaries). Say what is missing in message. Never invent data.
 Rules: attendance % = 100.0*classes_attended/total_classes (aggregate with SUM when grouping). Join via student_id / course_id.
 Do not assume maximum marks or pass marks; if a threshold is not given by the user, state the one you used in the plan.
-Use readable aliases, round decimals to 2, include names (not only IDs) in results, ORDER BY meaningfully, LIMIT 100 for row lists.
+Use readable aliases, round decimals to 2, include names (not only IDs) in results, ORDER BY meaningfully, Do NOT add a LIMIT unless the user asks for 'top N', 'first N' or similar: return every matching row (the app shows up to 1000).
 Use earlier conversation turns to resolve follow-ups like 'and for MCA?' or 'show only those'."""
 
 REWRITE_SYSTEM = """Rewrite the user's LATEST MESSAGE as one complete, standalone question about the university database, using the conversation.
@@ -116,7 +116,7 @@ Output only the question text, nothing else."""
 
 ANSWER_SYSTEM = """You write the final answer for a university administrator. Use ONLY the rows provided; never add facts, names, or numbers not in them.
 Be concise: a direct answer first, then 2-4 key insights (comparisons, extremes, patterns). If rows are empty, say no matching records exist.
-Use TOTAL MATCHING ROWS for any count. If the total is larger than the rows shown, say 'N match; the table shows the first M'. Never present a capped list as the total.
+Use TOTAL MATCHING ROWS for any count. Mention the total only when it is larger than 1, and if it exceeds the rows shown say 'N match; the table shows the first M'. Never present a capped list as the total.
 Name at most 8 individuals; for longer lists summarise by department or ranges instead.
 If a threshold or assumption was used, mention it. Plain text with light markdown."""
 

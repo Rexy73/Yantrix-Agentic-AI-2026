@@ -63,7 +63,7 @@ def auto_chart(df: pd.DataFrame):
         if len(df) <= 6 and len(num) == 1 and share:
             return px.pie(df, names=x, values=y, hole=.45, color_discrete_sequence=PAL)
         if len(df) <= 40:
-            return px.bar(df, x=x, y=num[:3], barmode="group", text_auto=True, color_discrete_sequence=PAL)
+            return px.bar(df, x=x, y=(num[:3] if len(num) > 1 else y), barmode="group", text_auto=True, color_discrete_sequence=PAL)
     if len(num) >= 2: return px.scatter(df, x=num[0], y=num[1], color_discrete_sequence=PAL)
     if len(num) == 1: return px.histogram(df, x=num[0], color_discrete_sequence=PAL)
 
