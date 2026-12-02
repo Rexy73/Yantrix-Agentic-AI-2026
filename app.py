@@ -59,10 +59,11 @@ def auto_chart(df: pd.DataFrame):
         x, y = cat[0], num[0]
         if any(k in x.lower() for k in ("year", "date", "month")):
             return px.line(df, x=x, y=num[:3], markers=True, color_discrete_sequence=PAL)
-        if len(df) <= 6 and len(num) == 1:
+        share = any(k in y.lower() for k in ("count", "total", "students", "number", "records")) and not any(k in y.lower() for k in ("avg", "average", "mean", "pct", "percent", "marks", "score"))
+        if len(df) <= 6 and len(num) == 1 and share:
             return px.pie(df, names=x, values=y, hole=.45, color_discrete_sequence=PAL)
         if len(df) <= 40:
-            return px.bar(df, x=x, y=num[:3], barmode="group", color_discrete_sequence=PAL)
+            return px.bar(df, x=x, y=num[:3], barmode="group", text_auto=True, color_discrete_sequence=PAL)
     if len(num) >= 2: return px.scatter(df, x=num[0], y=num[1], color_discrete_sequence=PAL)
     if len(num) == 1: return px.histogram(df, x=num[0], color_discrete_sequence=PAL)
 
@@ -105,7 +106,9 @@ def render(item, key):
     if df is not None and not df.empty:
         fig = auto_chart(df)
         if fig: st.plotly_chart(style(fig), width='stretch', key=f"ch{key}")
-        with st.expander(f"Results table ({len(df)} rows)"): st.dataframe(df, width='stretch')
+        tot = item.get("total")
+        label = f"Results table (first {len(df)} of {tot} matching rows)" if tot and tot > len(df) else f"Results table ({len(df)} rows)"
+        with st.expander(label): st.dataframe(df, width='stretch')
     if item.get("sql"):
         with st.expander("View generated SQL"): st.code(item["sql"], language="sql")
     with st.expander("Agent activity"):
