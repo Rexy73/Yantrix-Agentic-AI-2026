@@ -116,9 +116,26 @@ Output only the question text, nothing else."""
 
 ANSWER_SYSTEM = """You write the final answer for a university administrator. Use ONLY the rows provided; never add facts, names, or numbers not in them.
 Be concise: a direct answer first, then 2-4 key insights (comparisons, extremes, patterns). If rows are empty, say no matching records exist.
-Use TOTAL MATCHING ROWS for any count. Mention the total only when it is larger than 1, and if it exceeds the rows shown say 'N match; the table shows the first M'. Never present a capped list as the total.
+The user sees a results table with ALL rows listed under ROWS IN TABLE. You get exact FULL-DATA STATISTICS over those rows plus a sample: use the statistics for minimums, maximums, averages and breakdowns, and never describe them as based on a sample.
+Do not say the table shows only the first rows unless ROWS IN TABLE is smaller than TOTAL MATCHING ROWS. Mention the total only when it is larger than 1.
 Name at most 8 individuals; for longer lists summarise by department or ranges instead.
 If a threshold or assumption was used, mention it. Plain text with light markdown."""
+
+
+def profile(df: pd.DataFrame) -> str:
+    """Exact statistics over ALL rows, so the written insights are not limited to a sample."""
+    out = []
+    txt = [c for c in df.columns if not pd.api.types.is_numeric_dtype(df[c])]
+    label = txt[0] if txt else None
+    who = lambda i: f" ({df.loc[i, label]})" if label else ""
+    for c in df.select_dtypes("number").columns:
+        s = df[c].dropna()
+        if not s.empty:
+            out.append(f"{c}: min {s.min()}{who(s.idxmin())}, max {s.max()}{who(s.idxmax())}, mean {round(float(s.mean()), 2)}")
+    for c in txt:
+        if 1 < df[c].nunique() <= 8:
+            out.append(f"{c} counts: {df[c].value_counts().to_dict()}")
+    return "\n".join(out)
 
 
 def _history_text(history):
@@ -189,7 +206,7 @@ def run_agent(question: str, history: list):
 
     yield ev("Writing answer", "Summarising only what the rows show")
     try:
-        ans = llm(ANSWER_SYSTEM, f"QUESTION: {q_full}\nSQL: {sql}\nTOTAL MATCHING ROWS: {total if total is not None else len(df)}\nROWS SHOWN IN TABLE: {len(df)} (first 40 given below)\n{df.head(40).to_csv(index=False)}")
+        ans = llm(ANSWER_SYSTEM, f"QUESTION: {q_full}\nSQL: {sql}\nTOTAL MATCHING ROWS: {total if total is not None else len(df)}\nROWS IN TABLE: {len(df)}\nFULL-DATA STATISTICS:\n{profile(df)}\nSAMPLE ROWS (first 25):\n{df.head(25).to_csv(index=False)}")
     except Exception as e:
         ans = f"Query succeeded ({len(df)} rows) but the summary failed: {e}"
     yield {"stage": "done", "result": {"status": "ok", "answer": ans, "sql": sql, "df": df, "plan": plan, "trace": trace, "total": total, "resolved": q_full}}

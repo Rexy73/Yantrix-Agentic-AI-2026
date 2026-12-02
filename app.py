@@ -117,16 +117,17 @@ def render(item, key):
 EXAMPLES = ["Which students have attendance below 75% and fees not fully paid?",
             "Compare average exam marks across departments",
             "Which course has the lowest attendance?",
-            "Top 10 students by total marks in Machine Learning"]
+            "Top 10 students by total marks in Machine Learning",
+            "How many students have paid their fees in full, by department?",
+            "Which students have the lowest exam marks?"]
 
 def workspace():
     st.header("Ask the agent")
     hist = st.session_state.setdefault("history", [])
-    if not hist:
-        st.caption("Try one of these, or type your own question below.")
+    with st.expander("Suggested questions", expanded=not hist):
         cols = st.columns(2)
         for i, e in enumerate(EXAMPLES):
-            if cols[i % 2].button(e, key=f"ex{i}", width='stretch'): st.session_state.pending = e
+            cols[i % 2].button(e, key=f"ex{i}", width='stretch', on_click=lambda e=e: st.session_state.update(pending=e))
     for i, h in enumerate(hist):
         with st.chat_message("user"): st.write(h["q"])
         with st.chat_message("assistant"): render(h, i)
