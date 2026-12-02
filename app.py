@@ -3,7 +3,7 @@ from pathlib import Path
 import pandas as pd
 import plotly.express as px
 import streamlit as st
-from agent import run_agent, run_query
+from agent import run_agent, run_query, strip_limit
 
 st.set_page_config(page_title="Campus Intelligence", page_icon="🎓", layout="wide")
 PAL = ["#2F3E9E", "#C98A00", "#1B8A7A", "#B23A5A", "#6B7A8F"]
@@ -107,8 +107,14 @@ def render(item, key):
         fig = auto_chart(df)
         if fig: st.plotly_chart(style(fig), width='stretch', key=f"ch{key}")
         tot = item.get("total")
-        label = f"Results table (first {len(df)} of {tot} matching rows)" if tot and tot > len(df) else f"Results table ({len(df)} rows)"
-        with st.expander(label): st.dataframe(df, width='stretch')
+        full = st.session_state.get(f"full{key}")
+        shown = df if full is None else full
+        label = f"Results table (first {len(df)} of {tot} matching rows)" if tot and tot > len(df) and full is None else f"Results table ({len(shown)} rows)"
+        with st.expander(label): st.dataframe(shown, width='stretch')
+        if tot and tot > len(df) and full is None and item.get("sql"):
+            if st.button(f"Show all {tot} rows", key=f"more{key}"):
+                st.session_state[f"full{key}"] = run_query(strip_limit(item["sql"]), 5000)
+                st.rerun()
     if item.get("sql"):
         with st.expander("View generated SQL"): st.code(item["sql"], language="sql")
     with st.expander("Agent activity"):

@@ -46,10 +46,14 @@ def run_query(sql: str, limit: int = 1000) -> pd.DataFrame:
         con.close()
 
 
+def strip_limit(sql: str) -> str:
+    return re.sub(r"\s+LIMIT\s+\d+(\s+OFFSET\s+\d+)?\s*$", "", validate_sql(sql), flags=re.I)
+
+
 def count_rows(sql: str):
     """True number of matching rows, ignoring any LIMIT the model added."""
     try:
-        s = re.sub(r"\s+LIMIT\s+\d+(\s+OFFSET\s+\d+)?\s*$", "", validate_sql(sql), flags=re.I)
+        s = strip_limit(sql)
         con = connect()
         try:
             return con.execute(f"SELECT COUNT(*) FROM ({s})").fetchone()[0]
