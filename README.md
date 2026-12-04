@@ -1,5 +1,6 @@
 # Campus Intelligence: The Autonomous University Intelligence System
 
+# Contest Results : Champions(1st Prize)
 **Yantrix 2026 | Agentic AI Challenge | Alliance University, Bangalore**
 **Team: nEW_devs** (Reyen Lourdes, Mohammed Arsh, Mohammed Afnan A)
 
