@@ -143,28 +143,6 @@ requirements.txt               Python dependencies
 .streamlit/secrets.toml.example  Template for the API key (copy to secrets.toml)
 .gitignore                     Keeps secrets and user accounts out of the repo
 ```
-
----
-
-## Run locally
-
-1. Install dependencies: `pip install -r requirements.txt`
-2. Create a free API key at https://aistudio.google.com ("Create API key").
-3. Copy `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml` and fill it in:
-   ```toml
-   GEMINI_API_KEY = "your-key"
-   GEMINI_MODEL = "gemini-3.5-flash-lite"
-   ```
-   Set `GEMINI_MODEL` to a current Gemini Flash model name from AI Studio. Older model names may be retired.
-4. Start the app: `streamlit run app.py`
-5. Sign up with any username and password, then open **Ask the agent**.
-
-## Deploy (Streamlit Community Cloud)
-
-1. Push this folder to a public GitHub repository (the database is included; the secrets file is not).
-2. On https://share.streamlit.io choose **Create app**, select the repository, branch `main`, main file `app.py`.
-3. Under **Advanced settings > Secrets** paste the same two lines as above and deploy.
-
 ---
 
 ## Limitations and future scope
